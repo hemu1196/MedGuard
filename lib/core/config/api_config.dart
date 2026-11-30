@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+
 class ApiConfig {
   ApiConfig._();
 
@@ -5,13 +7,33 @@ class ApiConfig {
 
   static const String _configuredBaseUrl = String.fromEnvironment(
     'API_BASE_URL',
-    defaultValue: _defaultProdUrl,
+    defaultValue: '',
   );
 
-  /// Root URL of the configured backend (trimmed, without trailing slash)
+  /// Root URL of the configured backend (trimmed, without trailing slash).
+  /// On Web production (e.g. Vercel), defaults to current host origin to leverage
+  /// same-origin reverse-proxying, avoiding cross-origin preflight and CORS latency.
   static String get baseUrl {
-    final raw = _configuredBaseUrl.trim();
-    return raw.endsWith('/') ? raw.substring(0, raw.length - 1) : raw;
+    if (_configuredBaseUrl.isNotEmpty) {
+      final raw = _configuredBaseUrl.trim();
+      return raw.endsWith('/') ? raw.substring(0, raw.length - 1) : raw;
+    }
+
+    if (kIsWeb) {
+      try {
+        final origin = Uri.base.origin;
+        if (origin.isNotEmpty &&
+            origin.startsWith('http') &&
+            !origin.contains('localhost') &&
+            !origin.contains('127.0.0.1')) {
+          return origin;
+        }
+      } catch (_) {
+        // Fall back to default production backend if origin scheme is not http(s)
+      }
+    }
+
+    return _defaultProdUrl;
   }
 
   /// Full API base URL including the `/api` route prefix
@@ -29,6 +51,7 @@ class ApiConfig {
     return Uri.parse('$apiUrl$normalizedPath');
   }
 
-  /// Checks if the configured backend is the Render production cloud environment
-  static bool get isProduction => baseUrl.contains('onrender.com');
+  /// Checks if the configured backend is the production cloud environment
+  static bool get isProduction =>
+      baseUrl.contains('onrender.com') || baseUrl.contains('vercel.app');
 }

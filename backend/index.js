@@ -29,10 +29,23 @@ const allowedOriginPatterns = [
   /^http:\/\/192\.168\.\d{1,3}\.\d{1,3}(:\d+)?$/,
 ];
 
-const configuredOrigins = new Set((process.env.CORS_ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean));
+const productionOriginPatterns = [
+  /^https:\/\/medguard[a-z0-9-]*\.vercel\.app$/,
+  /^https:\/\/medguard-.*-hemu1196s-projects\.vercel\.app$/,
+  /^https:\/\/medguard-cqmw\.onrender\.com$/,
+];
+
+const configuredOrigins = new Set([
+  'https://medguard-bice.vercel.app',
+  ...(process.env.CORS_ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean),
+]);
+
 const corsOptions = {
   origin: (origin, callback) => {
-    const allowed = !origin || configuredOrigins.has(origin) || (process.env.NODE_ENV !== 'production' && allowedOriginPatterns.some((pattern) => pattern.test(origin)));
+    const isLocalDev = process.env.NODE_ENV !== 'production' && allowedOriginPatterns.some((pattern) => pattern.test(origin));
+    const isConfigured = origin && configuredOrigins.has(origin);
+    const isProductionTrusted = origin && productionOriginPatterns.some((pattern) => pattern.test(origin));
+    const allowed = !origin || isConfigured || isProductionTrusted || isLocalDev;
     callback(null, allowed);
   },
   credentials: true,
@@ -126,10 +139,15 @@ app.use("/api", async (req, res, next) => {
     return next();
   }
 
-  // If connection is in progress, give it up to 4.5 seconds to establish before returning 503
+  // Trigger reconnect immediately if currently disconnected
+  if (mongoose.connection.readyState === 0 && !isConnecting) {
+    attemptDbConnection();
+  }
+
+  // If connection is in progress, give it up to 10 seconds to establish before returning 503
   if (mongoose.connection.readyState !== 1) {
     const startTime = Date.now();
-    while (mongoose.connection.readyState !== 1 && (Date.now() - startTime) < 4500) {
+    while (mongoose.connection.readyState !== 1 && (Date.now() - startTime) < 10000) {
       await new Promise((resolve) => setTimeout(resolve, 250));
     }
   }

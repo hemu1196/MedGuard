@@ -6,8 +6,8 @@ const { authenticateToken } = require('../middleware/authMiddleware');
 const { uploadVault } = require('../services/storageService');
 
 const { rateLimit } = require('express-rate-limit');
-router.use(rateLimit({ windowMs: 15 * 60 * 1000, limit: 60, standardHeaders: 'draft-8', legacyHeaders: false }));
-const recoveryLimit = rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, standardHeaders: 'draft-8', legacyHeaders: false });
+router.use(rateLimit({ windowMs: 15 * 60 * 1000, limit: 60, standardHeaders: 'draft-8', legacyHeaders: false, skip: (req) => req.method === 'OPTIONS' }));
+const recoveryLimit = rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, standardHeaders: 'draft-8', legacyHeaders: false, skip: (req) => req.method === 'OPTIONS' });
 router.post('/request-password-reset', recoveryLimit, authController.requestPasswordReset);
 
 // Public routes

@@ -216,6 +216,55 @@ class ApiClient {
     return headers;
   }
 
+  /// Helper to send HTTP requests with bounded retry on network glitches and 503 cold starts.
+  Future<http.Response> _sendWithRetry({
+    required Future<http.Response> Function() send,
+    int max503Retries = 3,
+  }) async {
+    http.Response response;
+    try {
+      response = await send().timeout(const Duration(seconds: 30));
+    } catch (e) {
+      if (e is AppException) rethrow;
+      // Pause briefly and retry once on transient transport glitch
+      await Future.delayed(const Duration(milliseconds: 1500));
+      try {
+        response = await send().timeout(const Duration(seconds: 30));
+      } catch (retryErr) {
+        if (retryErr is AppException) rethrow;
+        final errStr = retryErr.toString().toLowerCase();
+        if (errStr.contains('timeout') || errStr.contains('timed out')) {
+          throw NetworkException('Connection timed out. Please retry.');
+        } else if (errStr.contains('socket') ||
+            errStr.contains('failed host lookup') ||
+            errStr.contains('network is unreachable')) {
+          throw NetworkException('No internet connection. Please check your network.');
+        } else if (errStr.contains('connection refused') ||
+            errStr.contains('xmlhttprequest') ||
+            errStr.contains('clientfailed') ||
+            errStr.contains('failed to fetch')) {
+          throw NetworkException('Unable to reach MEDGUARD servers. Please check your connection or retry in a few moments.');
+        }
+        throw NetworkException('Unable to connect to MEDGUARD servers. Please retry.');
+      }
+    }
+
+    // Bounded exponential backoff retry on 503 (e.g. server cold start / DB connecting)
+    int retry503Count = 0;
+    while (response.statusCode == 503 && retry503Count < max503Retries) {
+      retry503Count++;
+      final delayMs = 1500 * retry503Count; // 1.5s, 3s, 4.5s
+      await Future.delayed(Duration(milliseconds: delayMs));
+      try {
+        response = await send().timeout(const Duration(seconds: 30));
+      } catch (_) {
+        break;
+      }
+    }
+
+    return response;
+  }
+
   /// GET Request with bounded transient retry
   Future<Map<String, dynamic>> get(
     String endpoint, {
@@ -227,24 +276,9 @@ class ApiClient {
     ).replace(queryParameters: queryParams);
     final headers = await _getHeaders(expectedUserId: expectedUserId);
     final requestGeneration = _sessionGeneration;
-    http.Response response;
-    try {
-      response = await http
-          .get(uri, headers: headers)
-          .timeout(const Duration(seconds: 30));
-    } catch (_) {
-      await Future.delayed(const Duration(milliseconds: 1500));
-      response = await http
-          .get(uri, headers: headers)
-          .timeout(const Duration(seconds: 30));
-    }
-
-    if (response.statusCode == 503) {
-      await Future.delayed(const Duration(milliseconds: 2000));
-      response = await http
-          .get(uri, headers: headers)
-          .timeout(const Duration(seconds: 30));
-    }
+    final response = await _sendWithRetry(
+      send: () => http.get(uri, headers: headers),
+    );
 
     return _handleResponse(
       response,
@@ -269,36 +303,13 @@ class ApiClient {
       }.contains(endpoint),
     );
     final requestGeneration = _sessionGeneration;
-    http.Response response;
-    try {
-      response = await http
-          .post(
-            uri,
-            headers: headers,
-            body: body != null ? jsonEncode(body) : null,
-          )
-          .timeout(const Duration(seconds: 30));
-    } catch (_) {
-      await Future.delayed(const Duration(milliseconds: 1500));
-      response = await http
-          .post(
-            uri,
-            headers: headers,
-            body: body != null ? jsonEncode(body) : null,
-          )
-          .timeout(const Duration(seconds: 30));
-    }
-
-    if (response.statusCode == 503) {
-      await Future.delayed(const Duration(milliseconds: 2000));
-      response = await http
-          .post(
-            uri,
-            headers: headers,
-            body: body != null ? jsonEncode(body) : null,
-          )
-          .timeout(const Duration(seconds: 30));
-    }
+    final response = await _sendWithRetry(
+      send: () => http.post(
+        uri,
+        headers: headers,
+        body: body != null ? jsonEncode(body) : null,
+      ),
+    );
 
     return _handleResponse(
       response,
@@ -316,36 +327,13 @@ class ApiClient {
     final uri = Uri.parse('$baseUrl$endpoint');
     final headers = await _getHeaders(expectedUserId: expectedUserId);
     final requestGeneration = _sessionGeneration;
-    http.Response response;
-    try {
-      response = await http
-          .put(
-            uri,
-            headers: headers,
-            body: body != null ? jsonEncode(body) : null,
-          )
-          .timeout(const Duration(seconds: 30));
-    } catch (_) {
-      await Future.delayed(const Duration(milliseconds: 1500));
-      response = await http
-          .put(
-            uri,
-            headers: headers,
-            body: body != null ? jsonEncode(body) : null,
-          )
-          .timeout(const Duration(seconds: 30));
-    }
-
-    if (response.statusCode == 503) {
-      await Future.delayed(const Duration(milliseconds: 2000));
-      response = await http
-          .put(
-            uri,
-            headers: headers,
-            body: body != null ? jsonEncode(body) : null,
-          )
-          .timeout(const Duration(seconds: 30));
-    }
+    final response = await _sendWithRetry(
+      send: () => http.put(
+        uri,
+        headers: headers,
+        body: body != null ? jsonEncode(body) : null,
+      ),
+    );
 
     return _handleResponse(
       response,
@@ -363,36 +351,13 @@ class ApiClient {
     final uri = Uri.parse('$baseUrl$endpoint');
     final headers = await _getHeaders(expectedUserId: expectedUserId);
     final requestGeneration = _sessionGeneration;
-    http.Response response;
-    try {
-      response = await http
-          .patch(
-            uri,
-            headers: headers,
-            body: body != null ? jsonEncode(body) : null,
-          )
-          .timeout(const Duration(seconds: 30));
-    } catch (_) {
-      await Future.delayed(const Duration(milliseconds: 1500));
-      response = await http
-          .patch(
-            uri,
-            headers: headers,
-            body: body != null ? jsonEncode(body) : null,
-          )
-          .timeout(const Duration(seconds: 30));
-    }
-
-    if (response.statusCode == 503) {
-      await Future.delayed(const Duration(milliseconds: 2000));
-      response = await http
-          .patch(
-            uri,
-            headers: headers,
-            body: body != null ? jsonEncode(body) : null,
-          )
-          .timeout(const Duration(seconds: 30));
-    }
+    final response = await _sendWithRetry(
+      send: () => http.patch(
+        uri,
+        headers: headers,
+        body: body != null ? jsonEncode(body) : null,
+      ),
+    );
 
     return _handleResponse(
       response,
@@ -406,9 +371,9 @@ class ApiClient {
     final uri = Uri.parse('$baseUrl$endpoint');
     final headers = await _getHeaders();
     final requestGeneration = _sessionGeneration;
-    final response = await http
-        .delete(uri, headers: headers)
-        .timeout(const Duration(seconds: 30));
+    final response = await _sendWithRetry(
+      send: () => http.delete(uri, headers: headers),
+    );
     return _handleResponse(
       response,
       requestToken: headers['Authorization']?.substring(7),
@@ -569,10 +534,15 @@ class ApiClient {
           ? decoded['message']
           : 'Authentication required. No token provided.';
       throw AuthenticationException(message.toString());
+    } else if (response.statusCode == 400 || response.statusCode == 409) {
+      final message = (decoded is Map && decoded.containsKey('message'))
+          ? decoded['message']
+          : 'Invalid information provided.';
+      throw ValidationException(message.toString());
     } else if (response.statusCode == 503) {
       final msg = (decoded is Map && decoded.containsKey('message'))
           ? decoded['message'].toString()
-          : 'Server is connecting to MongoDB Atlas. Please tap retry in a few seconds.';
+          : 'MEDGUARD is temporarily unavailable. Please try again.';
       throw ServerUnavailableException(msg);
     } else {
       final message = (decoded is Map && decoded.containsKey('message'))

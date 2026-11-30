@@ -129,7 +129,14 @@ test('MEDGUARD API security and feature regression (isolated local MongoDB)', { 
     assert.ok(await (await User.findById(a.user._id)).comparePassword('Secret123!'));
   });
   await t.test('CORS permits localhost and rejects arbitrary and lookalike origins', async () => {
-    for (const [origin, allowed] of [['http://localhost:8080', true], ['http://localhost.evil.test', false], ['https://evil.test', false]]) {
+    for (const [origin, allowed] of [
+      ['http://localhost:8080', true],
+      ['https://medguard-bice.vercel.app', true],
+      ['https://medguard-4nln1jus7-hemu1196s-projects.vercel.app', true],
+      ['https://evil.vercel.app', false],
+      ['http://localhost.evil.test', false],
+      ['https://evil.test', false],
+    ]) {
       const response = await fetch(base + '/api/health', { method: 'OPTIONS', headers: { Origin: origin, 'Access-Control-Request-Method': 'GET' } });
       assert.equal(response.headers.get('access-control-allow-origin'), allowed ? origin : null);
     }

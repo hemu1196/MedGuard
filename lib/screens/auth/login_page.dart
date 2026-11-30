@@ -1,6 +1,5 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
-import '../launch/offline_card_page.dart';
 import 'package:flutter/services.dart';
 import '../../app/routes.dart';
 import '../../app/theme.dart';
@@ -37,6 +36,7 @@ class _LoginPageState extends State<LoginPage> {
 
   void _handleLogin() async {
     if (!_formKey.currentState!.validate()) return;
+    if (_isLoading) return;
 
     setState(() {
       _isLoading = true;
@@ -74,18 +74,44 @@ class _LoginPageState extends State<LoginPage> {
       debugPrint('[LOGIN_PAGE] Operation status changed.');
       if (!mounted) return;
       final raw = e is AppException ? e.message : e.toString().replaceAll('Exception: ', '');
-      final isConnecting = raw.toLowerCase().contains('connecting to mongodb') ||
-          raw.toLowerCase().contains('server is initializing') ||
-          raw.toLowerCase().contains('failed to fetch') ||
-          raw.toLowerCase().contains('clientfailed') ||
-          raw.toLowerCase().contains('connection refused') ||
-          raw.toLowerCase().contains('timed out') ||
-          e is ServerUnavailableException;
+
+      String userFriendlyMessage;
+      if (e is AuthenticationException) {
+        userFriendlyMessage = e.message.isNotEmpty
+            ? e.message
+            : 'Incorrect email or password.';
+      } else if (e is NetworkException) {
+        userFriendlyMessage = e.message.isNotEmpty
+            ? e.message
+            : 'No internet connection. Please check your network.';
+      } else if (e is ServerUnavailableException) {
+        userFriendlyMessage = 'MEDGUARD is temporarily unavailable. Please try again.';
+      } else {
+        final lower = raw.toLowerCase();
+        if (lower.contains('timed out') || lower.contains('timeout')) {
+          userFriendlyMessage = 'Connection timed out. Please retry.';
+        } else if (lower.contains('socket') ||
+            lower.contains('network') ||
+            lower.contains('connection refused') ||
+            lower.contains('failed to fetch') ||
+            lower.contains('clientfailed') ||
+            lower.contains('xmlhttprequest')) {
+          userFriendlyMessage = 'No internet connection. Please check your network.';
+        } else if (lower.contains('invalid') ||
+            lower.contains('password') ||
+            lower.contains('credential') ||
+            lower.contains('wrong-password') ||
+            lower.contains('user-not-found')) {
+          userFriendlyMessage = 'Incorrect email or password.';
+        } else if (lower.contains('expired') || lower.contains('session')) {
+          userFriendlyMessage = 'Your session has expired. Please log in again.';
+        } else {
+          userFriendlyMessage = 'MEDGUARD is temporarily unavailable. Please try again.';
+        }
+      }
 
       setState(() {
-        _errorMessage = isConnecting
-            ? 'Cloud server is waking up or connecting to MongoDB Atlas. Please tap Log In again in a few moments.'
-            : raw;
+        _errorMessage = userFriendlyMessage;
         _isLoading = false;
       });
     } finally {
@@ -597,9 +623,23 @@ class _LoginPageState extends State<LoginPage> {
                           debugPrint('[LOGIN_PAGE] Operation status changed.');
                           final isExistingAccount = e.message.contains('already exists') || e.message.contains('signing in');
                           setDialogState(() {
-                            registerErrorTitle = isExistingAccount ? 'Account Already Exists' : 'Registration Failed';
+                            if (isExistingAccount) {
+                              registerErrorTitle = 'Account Already Exists';
+                              showSignInAction = true;
+                            } else if (e is ValidationException) {
+                              registerErrorTitle = 'Invalid Details';
+                              showSignInAction = false;
+                            } else if (e is NetworkException) {
+                              registerErrorTitle = 'Connection Issue';
+                              showSignInAction = false;
+                            } else if (e is ServerUnavailableException) {
+                              registerErrorTitle = 'Server Busy';
+                              showSignInAction = false;
+                            } else {
+                              registerErrorTitle = 'Registration Failed';
+                              showSignInAction = false;
+                            }
                             registerError = e.message;
-                            showSignInAction = isExistingAccount;
                           });
                         } on FirebaseAuthException catch (e) {
                           debugPrint('[LOGIN_PAGE] Operation status changed.');
@@ -824,21 +864,48 @@ class _LoginPageState extends State<LoginPage> {
                     ),
                     const SizedBox(height: 20),
 
-                    OutlinedButton.icon(onPressed:()=>Navigator.pushNamed(context,'/offline-emergency'),icon:const Icon(Icons.offline_bolt),label:const Text('Unlock emergency card')),
-                    TextButton.icon(onPressed:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>const OfflineCardPage())),icon:const Icon(Icons.offline_bolt_outlined),label:const Text('Unlock an encrypted emergency card')),
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton.icon(
+                        onPressed: () => Navigator.pushNamed(context, '/offline-emergency'),
+                        icon: const Icon(Icons.offline_bolt_rounded, size: 18),
+                        label: const Text('Unlock emergency card'),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: AppTheme.primaryTeal,
+                          side: BorderSide(color: AppTheme.primaryTeal.withValues(alpha: 0.3)),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
                     // Login Button
                     SizedBox(
                       height: 50,
+                      width: double.infinity,
                       child: ElevatedButton(
                         onPressed: _isLoading ? null : _handleLogin,
                         child: _isLoading
-                            ? const SizedBox(
-                                height: 24,
-                                width: 24,
-                                child: CircularProgressIndicator(
-                                  color: Colors.white,
-                                  strokeWidth: 2,
-                                ),
+                            ? const Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  SizedBox(
+                                    height: 20,
+                                    width: 20,
+                                    child: CircularProgressIndicator(
+                                      color: Colors.white,
+                                      strokeWidth: 2,
+                                    ),
+                                  ),
+                                  SizedBox(width: 12),
+                                  Text(
+                                    'Connecting securely...',
+                                    style: TextStyle(
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w600,
+                                      color: Colors.white,
+                                    ),
+                                  ),
+                                ],
                               )
                             : const Text(
                                 'LOGIN',

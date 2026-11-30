@@ -152,7 +152,9 @@ class AuthRepository {
             rethrow;
           }
         } catch (fbErr) {
-          debugPrint('[AUTH_REPOSITORY] Operation status changed.');
+          debugPrint('[AUTH_REPOSITORY] Legacy sync attempt concluded.');
+          // CRITICAL: Always propagate the clean AuthenticationException,
+          // never leak raw Firebase network/platform errors that masquerade as server-down.
           rethrow;
         }
       } else {

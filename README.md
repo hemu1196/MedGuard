@@ -33,10 +33,10 @@ Patients often juggle separate tools for medication reminders, lab reports, near
 | Client | Flutter 3.x, Dart 3.x, Provider, Material 3 | Cross-platform web and Android app |
 | Maps & Location | `flutter_map`, `latlong2`, `geolocator`, OpenStreetMap, Overpass API | Nearby hospital search and mapping |
 | Local Alerts & Docs | `flutter_local_notifications`, `pdf`, `printing`, `share_plus` | Reminders, PDF receipts, sharing |
-| Backend | Node.js 18+, Express 4.19+, Helmet, CORS | REST API, caching proxy, security headers |
-| Database & Storage | MongoDB Atlas, Mongoose 8.4+, GridFS | Structured data and binary PDF storage |
-| Auth & Crypto | JWT, bcryptjs | Authentication and user-scoped access |
-| AI Integration | Google Gemini 1.5 Flash | Intent-classified triage guidance |
+| Backend | Node.js 18+, Express 5.0+, CORS, Multer | REST API, caching proxy, file uploads |
+| Database & Storage | MongoDB Atlas, Mongoose 8.9+, GridFS | Structured data and binary PDF storage |
+| Auth & Crypto | JWT (`jsonwebtoken`), `bcryptjs` | Authentication and user-scoped access |
+| AI Integration | Google Gemini API (primary `gemini-1.5-flash` with fallback model refs) | Intent-classified triage guidance |
 
 ## System Architecture
 
@@ -101,8 +101,9 @@ flutter run --dart-define=API_BASE_URL=https://medguard-cqmw.onrender.com
 ```bash
 cd backend
 npm ci
-# Configure MONGODB_USERNAME, MONGODB_PASSWORD, MONGODB_HOST, MONGODB_DB_NAME,
-# JWT_SECRET, and GEMINI_API_KEY in backend/.env before starting.
+cp .env.example .env
+# Populate MONGODB_USERNAME, MONGODB_PASSWORD, MONGODB_HOST, DB_NAME,
+# JWT_SECRET, JWT_EXPIRES_IN, and GEMINI_API_KEY in backend/.env.
 npm start
 ```
 
@@ -122,7 +123,7 @@ Core routes exposed by `backend/`:
 
 ## Testing
 
-- **Flutter client:** `test/` contains **22 Dart test files** covering auth config, AI intent classification, appointments, BMI/water metrics, Health Vault, hospital maps, medicine CRUD/notifications, profile sync, and responsive web layouts. Run `flutter test`.
+- **Flutter client:** `test/` contains **22 Dart test files** (`164` `test()`/`testWidgets()` cases) covering auth config, AI intent classification, appointments, BMI/water metrics, Health Vault, hospital maps, medicine CRUD/notifications, profile sync, and responsive web layouts. Run `flutter test`.
 - **Backend scripts:** `backend/scripts/` includes database, profile API, auth, login, and GridFS vault verification scripts.
 - *Note: Tests were not re-executed inside this documentation audit environment (Flutter packages / live Atlas cluster required).*
 
@@ -130,13 +131,14 @@ Core routes exposed by `backend/`:
 
 - **`backend/config/database.js`** constructs the MongoDB Atlas URI strictly from environment variables and redacts credentials in error logs.
 - **Firebase client config files** (`android/app/google-services.json`, `ios/Runner/GoogleService-Info.plist`) are tracked in Git as standard mobile config identifiers; ensure API key restrictions are enabled in Google Cloud / Firebase Console.
+- **CI workflow:** `.github/workflows/ci.yml` runs `flutter analyze`, `flutter test`, and backend syntax checks (`node --check`).
+- **Gemini model config:** Source files reference `gemini-1.5-flash` alongside fallback strings (`gemini-1.5-pro`, `gemini-2.0-flash`, `gemini-pro`); consider consolidating to one `GEMINI_MODEL` env var.
 - **Render free-tier cold starts:** `https://medguard-cqmw.onrender.com/api/health` timed out (>15 s) during the December 2026 audit check, which may affect initial API requests when the service is sleeping.
 - **AI assistant disclaimer:** Gemini responses provide general informational guidance and emergency prompts only; they are not medical diagnoses.
-- **No CI workflow** or `backend/.env.example` is currently included.
 
 ## Detailed Docs Index
 
-Existing audit and verification notes are in [`docs/`](docs/):
+Existing coursework audit and verification snapshots are in [`docs/`](docs/) *(evaluation-day project documentation, not independent third-party penetration tests)*:
 - [Complete Source Code Audit](docs/MEDGUARD_COMPLETE_AUDIT.md)
 - [Feature Test Matrix](docs/MEDGUARD_FEATURE_TEST_MATRIX.md)
 - [Bug Fix & Remediation Report](docs/MEDGUARD_BUG_FIX_REPORT.md)
